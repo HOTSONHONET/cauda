@@ -1,0 +1,16 @@
+services:
+  redis:
+    image: redis:7.4-alpine
+    container_name: taskqueue-redis
+
+    ports:
+      - "127.0.0.1:6379:6379"
+
+    # Enable Append Only File persistence
+    command: redis-server --appendonly yes
+
+    volumes:
+      - redis_data:/data
+
+volumes:
+  redis_data:
