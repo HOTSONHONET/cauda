@@ -2,15 +2,17 @@
 
 ## Cauda — Development Checklist
 
-- [x] Distributed task producer and consumer
-- [x] Generic function registry
-- [x] Task serialization
-- [x] Configurable goroutine pool
-- [x] Batch publication
-- [x] Batch consumption
+- [x] Distributed message broker
+- [x] Generic task registry
+- [x] Concurrent worker pool
+- [x] Batch publication and consumption
 - [x] Batch acknowledgements
 - [x] Automatic completed-task cleanup
-- [x] Successfully tested with millions of tasks
-- [ ] Result backend
-- [ ] Task failure recovery and retries
+- [x] Strongly typed .Delay() API
+- [x] .DelayBatch() API
+- [x] Result backend with expiration
+- [x] Strongly typed AsyncResult.Get()
+- [ ] Worker crash recovery
+- [ ] Automatic retries
 - [ ] Multi-machine deployment
+- [ ] Integration and reliability tests

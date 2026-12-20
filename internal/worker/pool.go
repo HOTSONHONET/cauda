@@ -1,6 +1,7 @@
 package worker
 
 import (
+	"cauda/internal/backend"
 	"cauda/internal/broker"
 	"cauda/internal/registry"
 	"context"
@@ -13,6 +14,8 @@ import (
 // Outcome contains the execution status of a task.
 type Outcome struct {
 	StreamID string
+	TaskID   string
+	Value    any
 	Err      error
 }
 
@@ -22,6 +25,7 @@ func Run(
 	ctx context.Context,
 	b *broker.RedisBroker,
 	reg *registry.Registry,
+	store *backend.RedisBackend,
 	consumerName string,
 	concurrency int,
 	batchSize int,
@@ -40,7 +44,7 @@ func Run(
 	var wg sync.WaitGroup
 
 	// Create a persistent goroutine pool.
-	for _ = range concurrency {
+	for range concurrency {
 
 		wg.Add(1)
 
@@ -51,7 +55,7 @@ func Run(
 			for delivery := range jobs {
 
 				// Execute the registered function.
-				_, err := reg.Execute(
+				value, err := reg.Execute(
 					ctx,
 					delivery.Task.Name,
 					delivery.Task.Args,
@@ -60,6 +64,8 @@ func Run(
 				// Report execution status to the main goroutine
 				outcomes <- Outcome{
 					StreamID: delivery.StreamID,
+					TaskID:   delivery.Task.ID,
+					Value:    value,
 					Err:      err,
 				}
 			}
@@ -110,26 +116,21 @@ func Run(
 		}
 
 		// Step 3: Collect execution outcomes
-		successfulIDs := make([]string, 0, len(deliveries))
+		finishedIDs := make([]string, 0, len(deliveries))
+		records := make([]backend.Result, 0, len(deliveries))
 
-		for _ = range len(deliveries) {
+		for range len(deliveries) {
 
 			outcome := <-outcomes
-			if outcome.Err != nil {
-				log.Printf(
-					"Task %s failed: %v",
-					outcome.StreamID,
-					outcome.Err,
-				)
 
-				// Failed tasks remain pending in Redis.
-				continue
-			}
-
-			successfulIDs = append(
-				successfulIDs,
-				outcome.StreamID,
+			record := backend.NewResult(
+				outcome.TaskID,
+				outcome.Value,
+				outcome.Err,
 			)
+
+			records = append(records, record)
+			finishedIDs = append(finishedIDs, outcome.StreamID)
 		}
 
 		// Step 4: Acknowledge successfully executed tasks.
@@ -140,9 +141,16 @@ func Run(
 			5*time.Second,
 		)
 
+		// Store results BEFORE acknowledging tasks.
+		if err := store.SaveBatch(ackCtx, records); err != nil {
+			cancel()
+			return fmt.Errorf("save results: %w", err)
+		}
+
+		// Only acknowledge tasks after saving the results.
 		acknowledged, err := b.AckBatch(
 			ackCtx,
-			successfulIDs,
+			finishedIDs,
 		)
 
 		cancel()

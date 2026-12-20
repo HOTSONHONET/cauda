@@ -42,6 +42,31 @@ func main() {
 	}
 
 	log.Println(r1.ID, r2.ID, r3.ID)
+
+	// Waiting for results
+	resultCtx, cancel := context.WithTimeout(
+		ctx,
+		10*time.Second,
+	)
+	defer cancel()
+
+	v1, err := r1.Get(resultCtx)
+	if err != nil {
+		log.Fatal(err)
+	}
+	v2, err := r2.Get(resultCtx)
+	if err != nil {
+		log.Fatal(err)
+	}
+	v3, err := r3.Get(resultCtx)
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	log.Printf("Addition result: %v (%T)", v1, v1)
+	log.Printf("Uppercase result: %v (%T)", v2, v2)
+	log.Printf("Sum result: %v (%T)", v3, v3)
+
 	// smoke test
 	const N = 100_000
 	const BatchSize = 100

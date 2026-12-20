@@ -61,7 +61,8 @@ func (t *Task[A, R]) Delay(
 
 	// Return a handle to the submitted task.
 	return &AsyncResult[R]{
-		ID: task.ID,
+		ID:      task.ID,
+		backend: t.app.backend,
 	}, nil
 }
 
@@ -83,7 +84,8 @@ func (t *Task[A, R]) DelayBatch(
 		tasks = append(tasks, task)
 
 		results = append(results, &AsyncResult[R]{
-			ID: task.ID,
+			ID:      task.ID,
+			backend: t.app.backend,
 		})
 	}
 

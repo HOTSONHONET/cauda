@@ -2,9 +2,11 @@ package cauda
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 
+	"cauda/internal/backend"
 	"cauda/internal/broker"
 	"cauda/internal/registry"
 	"cauda/internal/worker"
@@ -14,6 +16,7 @@ import (
 type App struct {
 	broker   *broker.RedisBroker
 	registry *registry.Registry
+	backend  *backend.RedisBackend
 }
 
 // New initializes a Cauda application.
@@ -21,12 +24,16 @@ func New(addr, password string) *App {
 	return &App{
 		broker:   broker.NewRedisBroker(addr, password),
 		registry: registry.New(),
+		backend:  backend.NewRedisBackend(addr, password),
 	}
 }
 
 // Close releases the underlying Redis connections.
 func (a *App) Close() error {
-	return a.broker.Close()
+	return errors.Join(
+		a.broker.Close(),
+		a.backend.Close(),
+	)
 }
 
 // Run starts the distributed worker and goroutine pool.
@@ -55,6 +62,7 @@ func (a *App) Run(
 		ctx,
 		a.broker,
 		a.registry,
+		a.backend,
 		consumerName,
 		concurrency,
 		batchSize,
