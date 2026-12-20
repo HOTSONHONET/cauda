@@ -67,7 +67,7 @@ func main() {
 	log.Printf("Uppercase result: %v (%T)", v2, v2)
 	log.Printf("Sum result: %v (%T)", v3, v3)
 
-	// smoke test
+	// Smoke test
 	const N = 100_000
 	const BatchSize = 100
 
@@ -101,4 +101,30 @@ func main() {
 	log.Printf("Total time: %v", elapsed)
 	log.Printf("Throughput: %.2f tasks/sec",
 		float64(N)/elapsed.Seconds())
+
+	// Reliability test
+	tests := []string{
+		"flaky",
+		"fail",
+	}
+	for idx, testName := range tests {
+		log.Printf("%d. Reliability test [%s]\n", idx+1, testName)
+		result, err := t.Reliability.Delay(ctx, testName)
+		if err != nil {
+			log.Fatal(err)
+		}
+
+		resultCtx, cancel = context.WithTimeout(
+			ctx,
+			60*time.Second,
+		)
+		defer cancel()
+
+		value, err := result.Get(resultCtx)
+		if err != nil {
+			log.Fatal(err)
+		}
+
+		log.Println("Final result:", value)
+	}
 }

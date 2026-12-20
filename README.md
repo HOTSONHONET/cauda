@@ -12,7 +12,7 @@
 - [x] .DelayBatch() API
 - [x] Result backend with expiration
 - [x] Strongly typed AsyncResult.Get()
-- [ ] Worker crash recovery
-- [ ] Automatic retries
+- [x] Worker crash recovery
+- [x] Automatic retries
 - [ ] Multi-machine deployment
 - [ ] Integration and reliability tests

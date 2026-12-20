@@ -2,6 +2,7 @@ package cauda
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"os"
@@ -53,16 +54,16 @@ func (a *App) Run(
 	}
 
 	consumerName := fmt.Sprintf(
-		"%s-%d",
+		"%s-%d-%s",
 		hostname,
 		os.Getpid(),
+		rand.Text(),
 	)
 
 	return worker.Run(
 		ctx,
 		a.broker,
 		a.registry,
-		a.backend,
 		consumerName,
 		concurrency,
 		batchSize,

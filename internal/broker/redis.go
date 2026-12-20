@@ -27,6 +27,7 @@ type RedisBroker struct {
 type Delivery struct {
 	StreamID string
 	Task     protocol.Task
+	Attempt  int64
 }
 
 // NewRedisBroker creates a Redis client.
@@ -134,6 +135,7 @@ func (b *RedisBroker) Receive(
 	return &Delivery{
 		StreamID: message.ID,
 		Task:     task,
+		Attempt:  1,
 	}, nil
 }
 
@@ -239,6 +241,7 @@ func (b *RedisBroker) RecieveBatch(
 			deliveries = append(deliveries, Delivery{
 				StreamID: message.ID,
 				Task:     task,
+				Attempt:  1,
 			})
 		}
 	}

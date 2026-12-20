@@ -2,7 +2,11 @@ package tasks
 
 import (
 	"context"
+	"fmt"
+	"log"
 	"strings"
+	"sync/atomic"
+	"time"
 
 	"cauda/pkg/cauda"
 )
@@ -36,9 +40,52 @@ func Sum(ctx context.Context, numbers []float64) (float64, error) {
 
 // Collection of registered task handles.
 type Tasks struct {
-	Add       *cauda.Task[AddArgs, int]
-	Uppercase *cauda.Task[string, string]
-	Sum       *cauda.Task[[]float64, float64]
+	Add         *cauda.Task[AddArgs, int]
+	Uppercase   *cauda.Task[string, string]
+	Sum         *cauda.Task[[]float64, float64]
+	Reliability *cauda.Task[string, string]
+}
+
+var flakyAttempts atomic.Int32
+
+func ReliabilityTest(
+	ctx context.Context,
+	mode string,
+) (string, error) {
+
+	switch mode {
+	case "slow":
+		log.Println("Starting 12-second task")
+
+		timer := time.NewTimer(12 * time.Second)
+		defer timer.Stop()
+
+		select {
+		case <-ctx.Done():
+			return "", ctx.Err()
+		case <-timer.C:
+			return "Slow task completed", nil
+		}
+
+	case "flaky":
+
+		attempt := flakyAttempts.Add(1)
+
+		if attempt <= 2 {
+			return "", fmt.Errorf(
+				"temporary failure %d",
+				attempt,
+			)
+		}
+
+		return "Task succeeded after retries", nil
+
+	case "fail":
+		return "", fmt.Errorf("permanent failure")
+
+	default:
+		return "", fmt.Errorf("unknown test mode")
+	}
 }
 
 // Both producer and worker can use the same task definitions.
@@ -59,9 +106,20 @@ func RegisterAll(app *cauda.App) (*Tasks, error) {
 		return nil, err
 	}
 
+	reliability, err := cauda.Register(
+		app,
+		"test.reliability",
+		ReliabilityTest,
+	)
+
+	if err != nil {
+		return nil, err
+	}
+
 	return &Tasks{
-		Add:       add,
-		Uppercase: uppercase,
-		Sum:       sum,
+		Add:         add,
+		Uppercase:   uppercase,
+		Sum:         sum,
+		Reliability: reliability,
 	}, nil
 }

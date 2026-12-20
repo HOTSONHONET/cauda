@@ -9,12 +9,18 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
+const ResultTTL = 10 * time.Minute
+
+func ResultKey(taskID string) string {
+	return "cauda:result:" + taskID
+}
+
 // Result is the serialized outcome of a task.
 type Result struct {
 	TaskID string          `json:"task_id"`
 	Status string          `json:"status"`
 	Value  json.RawMessage `json:"value,omitempty"`
-	Error  string          `json:"error,omityempty"`
+	Error  string          `json:"error,omitempty"`
 }
 
 type RedisBackend struct {
@@ -81,9 +87,9 @@ func (b *RedisBackend) SaveBatch(
 			for i, result := range results {
 				pipe.Set(
 					ctx,
-					"cauda:result:"+result.TaskID,
+					ResultKey(result.TaskID),
 					payloads[i],
-					10*time.Minute,
+					ResultTTL,
 				)
 			}
 
@@ -101,7 +107,7 @@ func (b *RedisBackend) Load(
 ) (Result, bool, error) {
 	payload, err := b.client.Get(
 		ctx,
-		"cauda:result:"+taskID,
+		ResultKey(taskID),
 	).Bytes()
 
 	// Result has not been stored or has expired
@@ -110,7 +116,7 @@ func (b *RedisBackend) Load(
 	}
 
 	if err != nil {
-		return Result{}, false, nil
+		return Result{}, false, err
 	}
 
 	var result Result

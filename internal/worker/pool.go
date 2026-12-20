@@ -11,12 +11,90 @@ import (
 	"time"
 )
 
+const (
+	MaxAttempts       int64 = 3
+	VisibilityTimeout       = 5 * time.Second
+	HeartbeatInterval       = 1 * time.Second
+)
+
 // Outcome contains the execution status of a task.
 type Outcome struct {
-	StreamID string
-	TaskID   string
-	Value    any
-	Err      error
+	Delivery broker.Delivery
+	Result   backend.Result
+}
+
+// execute safely invokes a registered task.
+func execute(
+	ctx context.Context,
+	reg *registry.Registry,
+	delivery broker.Delivery,
+) (value any, err error) {
+
+	// Prevent one panicking task from crashing the entire worker
+	defer func() {
+		if p := recover(); p != nil {
+			err = fmt.Errorf("task panicked: %v", p)
+		}
+	}()
+
+	// A crashed worker also consume a delivery attempt
+	if delivery.Attempt > MaxAttempts {
+		return nil, fmt.Errorf("maximum attempts exhausted")
+	}
+
+	return reg.Execute(
+		ctx,
+		delivery.Task.Name,
+		delivery.Task.Args,
+	)
+}
+
+// startHeartbeat keeps all tasks in a batch leased while
+// they are waiting for execution or actively running.
+func startHeartBeat(
+	b *broker.RedisBroker,
+	consumerName string,
+	deliveries []broker.Delivery,
+) func() {
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+
+	go func() {
+		defer close(done)
+
+		ticker := time.NewTicker(HeartbeatInterval)
+		defer ticker.Stop()
+
+		for {
+			select {
+			case <-ctx.Done():
+				return
+
+			case <-ticker.C:
+				renewCtx, stop := context.WithTimeout(
+					ctx,
+					HeartbeatInterval,
+				)
+
+				err := b.RefreshLeases(
+					renewCtx,
+					consumerName,
+					deliveries,
+				)
+
+				stop()
+
+				if err != nil && ctx.Err() == nil {
+					log.Printf("Lease renewal failed: %v", err)
+				}
+			}
+		}
+	}()
+
+	return func() {
+		cancel()
+		<-done
+	}
 }
 
 // Run starts a fixed number of worker goroutines
@@ -25,7 +103,6 @@ func Run(
 	ctx context.Context,
 	b *broker.RedisBroker,
 	reg *registry.Registry,
-	store *backend.RedisBackend,
 	consumerName string,
 	concurrency int,
 	batchSize int,
@@ -63,10 +140,12 @@ func Run(
 
 				// Report execution status to the main goroutine
 				outcomes <- Outcome{
-					StreamID: delivery.StreamID,
-					TaskID:   delivery.Task.ID,
-					Value:    value,
-					Err:      err,
+					Delivery: delivery,
+					Result: backend.NewResult(
+						delivery.Task.ID,
+						value,
+						err,
+					),
 				}
 			}
 		}()
@@ -79,84 +158,131 @@ func Run(
 		close(outcomes)
 	}()
 
-	log.Printf(
-		"Worker started: %s, concurrency=%d, batch=%d",
-		consumerName,
-		concurrency,
-		batchSize,
-	)
-
 	var completed int64
+
+	// Cursor for scanning pending messages
+	cursor := "0-0"
+
+	var nextRecovery time.Time
+
+	log.Printf(
+		"Worker started: %s",
+		consumerName,
+	)
 
 	// Main consumer loop
 	for ctx.Err() == nil {
 
-		// Step 1: Fetch a batch of tasks
-		deliveries, err := b.RecieveBatch(
-			ctx,
-			consumerName,
-			batchSize,
-		)
+		var deliveries []broker.Delivery
+		var err error
 
-		if err != nil {
-			if ctx.Err() != nil {
-				break
+		// Step 1: Periodically attempt to recover stale tasks.
+		if time.Now().After(nextRecovery) {
+
+			deliveries, cursor, err = b.ClaimStale(
+				ctx,
+				consumerName,
+				cursor,
+				batchSize,
+				VisibilityTimeout,
+			)
+
+			if err != nil {
+				if ctx.Err() != nil {
+					break
+				}
+
+				return fmt.Errorf("recover tasks: %w", err)
 			}
 
-			return fmt.Errorf("recieve batch: %w", err)
+			nextRecovery = time.Now().Add(HeartbeatInterval)
+			if len(deliveries) > 0 {
+				log.Printf("Recovered %d tasks", len(deliveries))
+			}
+
+		}
+		// Step 2: Read new tasks if no stale tasks were recovered
+		if len(deliveries) == 0 {
+
+			deliveries, err = b.RecieveBatch(
+				ctx,
+				consumerName,
+				batchSize,
+			)
+
+			if err != nil {
+				if ctx.Err() != nil {
+					break
+				}
+
+				return fmt.Errorf("recieve batch: %w", err)
+			}
 		}
 
 		if len(deliveries) == 0 {
 			continue
 		}
 
-		// Step 2: Dispatch tasks to the goroutine pool
+		// Step 3: Keep the batch leased while it is active
+		stopHeartbeat := startHeartBeat(
+			b,
+			consumerName,
+			deliveries,
+		)
+
+		// Step 4: Dispatch tasks.
 		for _, delivery := range deliveries {
 			jobs <- delivery
 		}
 
-		// Step 3: Collect execution outcomes
-		finishedIDs := make([]string, 0, len(deliveries))
-		records := make([]backend.Result, 0, len(deliveries))
+		// Step 5: Collect results and decide whether to retry.
+		completions := make(
+			[]broker.Completion, 0, len(deliveries),
+		)
 
 		for range len(deliveries) {
 
 			outcome := <-outcomes
 
-			record := backend.NewResult(
-				outcome.TaskID,
-				outcome.Value,
-				outcome.Err,
-			)
+			shouldRetry := outcome.Result.Status == "failed" &&
+				outcome.Delivery.Attempt < MaxAttempts
 
-			records = append(records, record)
-			finishedIDs = append(finishedIDs, outcome.StreamID)
+			if shouldRetry {
+				log.Printf(
+					"Task %s failed on attempt %d; retrying: %s",
+					outcome.Delivery.Task.ID,
+					outcome.Delivery.Attempt,
+					outcome.Result.Error,
+				)
+			}
+
+			completions = append(completions, broker.Completion{
+				Delivery: outcome.Delivery,
+				Result:   outcome.Result,
+				Retry:    shouldRetry,
+			})
 		}
 
-		// Step 4: Acknowledge successfully executed tasks.
-		// Use a separate bounded context so cancellation
-		// does not prevent acknowledgement of finished work.
-		ackCtx, cancel := context.WithTimeout(
+		// Stop renewing before resetting the idle time
+		// of failed tasks that must be retried.
+		stopHeartbeat()
+
+		// Step 6: Finalize completed and failed tasks
+		finalizeCtx, cancel := context.WithTimeout(
 			context.Background(),
 			5*time.Second,
 		)
 
-		// Store results BEFORE acknowledging tasks.
-		if err := store.SaveBatch(ackCtx, records); err != nil {
-			cancel()
-			return fmt.Errorf("save results: %w", err)
-		}
-
-		// Only acknowledge tasks after saving the results.
-		acknowledged, err := b.AckBatch(
-			ackCtx,
-			finishedIDs,
+		acknowledged, err := b.FinalizeBatch(
+			finalizeCtx,
+			consumerName,
+			completions,
 		)
 
 		cancel()
 
 		if err != nil {
-			return fmt.Errorf("acknowledge batch: %w", err)
+			return fmt.Errorf("finalize batch:  %w", err)
 		}
 
 		// Report aggregate progress instead of individual tasks.
