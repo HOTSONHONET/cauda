@@ -1,11 +1,12 @@
 package main
 
 import (
-	"cauda/examples/tasks"
-	"cauda/pkg/cauda"
 	"context"
 	"log"
 	"time"
+
+	"github.com/HOTSONHONET/cauda/examples/tasks"
+	"github.com/HOTSONHONET/cauda/pkg/cauda"
 )
 
 func main() {

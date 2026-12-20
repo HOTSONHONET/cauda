@@ -1,9 +1,10 @@
 package broker
 
 import (
-	"cauda/internal/backend"
 	"context"
 	"encoding/json"
+
+	"github.com/HOTSONHONET/cauda/internal/backend"
 )
 
 type Completion struct {
@@ -94,7 +95,7 @@ func (b *RedisBroker) FinalizeBatch(
 	for _, completion := range completions {
 		payload, err := json.Marshal(completion.Result)
 		if err != nil {
-			return 0, nil
+			return 0, err
 		}
 
 		retry := "0"

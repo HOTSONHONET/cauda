@@ -8,8 +8,8 @@ import (
 	"os/signal"
 	"syscall"
 
-	"cauda/examples/tasks"
-	"cauda/pkg/cauda"
+	"github.com/HOTSONHONET/cauda/examples/tasks"
+	"github.com/HOTSONHONET/cauda/pkg/cauda"
 )
 
 func main() {

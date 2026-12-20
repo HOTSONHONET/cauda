@@ -1,4 +1,4 @@
-module cauda
+module github.com/HOTSONHONET/cauda
 
 go 1.26.0
 

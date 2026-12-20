@@ -8,7 +8,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"cauda/pkg/cauda"
+	"github.com/HOTSONHONET/cauda/pkg/cauda"
 )
 
 type AddArgs struct {

@@ -1,11 +1,12 @@
 package broker
 
 import (
-	"cauda/internal/protocol"
 	"context"
 	"encoding/json"
 	"log"
 	"time"
+
+	"github.com/HOTSONHONET/cauda/internal/protocol"
 
 	"github.com/redis/go-redis/v9"
 )
@@ -32,7 +33,7 @@ func (b *RedisBroker) ClaimStale(
 	).Result()
 
 	if err != nil {
-		return nil, cursor, nil
+		return nil, cursor, err
 	}
 
 	deliveries := make([]Delivery, 0, len(messages))

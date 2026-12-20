@@ -7,10 +7,10 @@ import (
 	"fmt"
 	"os"
 
-	"cauda/internal/backend"
-	"cauda/internal/broker"
-	"cauda/internal/registry"
-	"cauda/internal/worker"
+	"github.com/HOTSONHONET/cauda/internal/backend"
+	"github.com/HOTSONHONET/cauda/internal/broker"
+	"github.com/HOTSONHONET/cauda/internal/registry"
+	"github.com/HOTSONHONET/cauda/internal/worker"
 )
 
 // App is the main entry point into Cauda.

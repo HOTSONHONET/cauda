@@ -1,14 +1,15 @@
 package worker
 
 import (
-	"cauda/internal/backend"
-	"cauda/internal/broker"
-	"cauda/internal/registry"
 	"context"
 	"fmt"
 	"log"
 	"sync"
 	"time"
+
+	"github.com/HOTSONHONET/cauda/internal/backend"
+	"github.com/HOTSONHONET/cauda/internal/broker"
+	"github.com/HOTSONHONET/cauda/internal/registry"
 )
 
 const (
@@ -131,11 +132,12 @@ func Run(
 			// Wait for tasks until the channel is closed
 			for delivery := range jobs {
 
-				// Execute the registered function.
-				value, err := reg.Execute(
+				// Execute the task with panic protection
+				// and maximum attempt validation.
+				value, err := execute(
 					ctx,
-					delivery.Task.Name,
-					delivery.Task.Args,
+					reg,
+					delivery,
 				)
 
 				// Report execution status to the main goroutine

@@ -4,8 +4,8 @@ import (
 	"context"
 	"fmt"
 
-	"cauda/internal/protocol"
-	"cauda/internal/registry"
+	"github.com/HOTSONHONET/cauda/internal/protocol"
+	"github.com/HOTSONHONET/cauda/internal/registry"
 )
 
 // A represents the function's argument type.
